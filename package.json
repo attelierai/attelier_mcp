@@ -11,7 +11,7 @@
     "typescript": "6.0.3",
     "tsx": "4.23.15"
   },
-  "name": "attelier_agent",
+  "name": "attelier_mcp",
   "scripts": {
     "build": "pnpm --filter @atte/kit build && pnpm --filter @attelier/agent-harness build && pnpm --filter @attelier/motion build && pnpm --filter attelier-mcp build && pnpm --filter attelier build",
     "typecheck": "pnpm -r typecheck",

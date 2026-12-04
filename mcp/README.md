@@ -176,11 +176,11 @@ format, review, deliver, learn). The repository root is its marketplace.
 pnpm install --frozen-lockfile && pnpm build          # the plugin runs mcp/dist
 # Supply ATTELIER_API_TOKEN through your local secret manager.
 # ATTELIER_API_URL defaults to https://api.attelier.ai
-claude plugin marketplace add /absolute/path/to/attelier_agent
+claude plugin marketplace add /absolute/path/to/attelier_mcp
 claude plugin install attelier@attelier
 ```
 
-For a quick try without installing: `claude --plugin-dir /absolute/path/to/attelier_agent/plugin`.
+For a quick try without installing: `claude --plugin-dir /absolute/path/to/attelier_mcp/plugin`.
 
 ## Claude Code (MCP only)
 
@@ -197,7 +197,7 @@ The bridge runs compiled JavaScript in `mcp/dist/`; run the root build before st
 ```bash
 claude mcp add attelier \
   --env ATTELIER_API_URL=https://api.attelier.ai \
-  -- node /absolute/path/to/attelier_agent/mcp/bin/attelier-mcp.js
+  -- node /absolute/path/to/attelier_mcp/mcp/bin/attelier-mcp.js
 ```
 
 Launch the client with `ATTELIER_API_TOKEN` available in its environment.
@@ -210,7 +210,7 @@ Add to `~/.codex/config.toml`:
 ```toml
 [mcp_servers.attelier]
 command = "node"
-args = ["/absolute/path/to/attelier_agent/mcp/bin/attelier-mcp.js"]
+args = ["/absolute/path/to/attelier_mcp/mcp/bin/attelier-mcp.js"]
 env_vars = ["ATTELIER_API_TOKEN"]
 tool_timeout_sec = 600
 
@@ -221,7 +221,7 @@ ATTELIER_API_URL = "https://api.attelier.ai"
 Codex reads the same skill as Claude Code; link it into your Codex skills:
 
 ```bash
-ln -s /absolute/path/to/attelier_agent/plugin/skills/make-video ~/.codex/skills/attelier-make-video
+ln -s /absolute/path/to/attelier_mcp/plugin/skills/make-video ~/.codex/skills/attelier-make-video
 ```
 
 ## Requirements

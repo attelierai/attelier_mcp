@@ -1,4 +1,4 @@
-# Attelier Agent
+# Attelier MCP
 
 ## Connect Claude Code or Codex
 
@@ -7,8 +7,8 @@ the pinned pnpm version below; SDK packages are included, so no other Attelier
 repository or private package registry is required.
 
 ```sh
-git clone https://github.com/attelierai/attelier_agent.git
-cd attelier_agent
+git clone https://github.com/attelierai/attelier_mcp.git
+cd attelier_mcp
 corepack pnpm@10.33.4 install --frozen-lockfile
 corepack pnpm@10.33.4 build
 node mcp/bin/attelier-mcp.js setup codex

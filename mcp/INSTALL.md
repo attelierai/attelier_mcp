@@ -2,7 +2,7 @@
 
 This is the **Attelier MCP connector**. To install directly from GitHub,
 follow the quick start in the repository README at
-https://github.com/attelierai/attelier_agent. The steps below apply to a
+https://github.com/attelierai/attelier_mcp. The steps below apply to a
 prebuilt installer archive supplied separately. You do not need that repository, pnpm,
 or a TypeScript build. Keep this folder somewhere permanent: your client will
 start the connector from here. Internet access is needed for the first install.
