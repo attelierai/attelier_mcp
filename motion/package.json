@@ -1,6 +1,6 @@
 {
   "name": "@attelier/motion",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "type": "module",
   "description": "Motion-design toolkit for agents: Remotion formats and components, media and music analysis, rendering and mastering.",
