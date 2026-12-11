@@ -1,0 +1,6 @@
+interface:
+  display_name: "Attelier Edit"
+  short_description: "Deterministic timeline cutting, review gates, and Studio exports."
+  default_prompt: "Use $attelier-edit to inspect transcripts/coverage, compile deterministic edits, review, and export an Attelier project."
+policy:
+  allow_implicit_invocation: true

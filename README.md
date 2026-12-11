@@ -1,72 +1,56 @@
-# Attelier MCP
+# Attelier MCP & Agent Kit
 
-## Connect Claude Code or Codex
+Connect Codex, Claude Code, or any MCP client to Attelier (`--profile core` uses 17 tools / ~2,782 tokens vs 80 tools / ~13,933 tokens for `full`, or install the 5 curated CLI skills for ~281 tokens idle).
 
-Clone this repository into a permanent folder. Use **Node.js 22.18+** and
-the pinned pnpm version below; SDK packages are included, so no other Attelier
-repository or private package registry is required.
+## Quick start (Node.js 22.18+)
 
 ```sh
 git clone https://github.com/attelierai/attelier_mcp.git
 cd attelier_mcp
 corepack pnpm@10.33.4 install --frozen-lockfile
 corepack pnpm@10.33.4 build
+
+# 1. Create a Workspace key (dir_...) in app.attelier.ai → Account → API Keys
+node cli/bin/attelier.mjs login
+node cli/bin/attelier.mjs doctor --json
+
+# 2A. Register MCP in Codex or Claude Code (defaults to --profile core)
 node mcp/bin/attelier-mcp.js setup codex
 # Or: node mcp/bin/attelier-mcp.js setup claude
-node mcp/bin/attelier-mcp.js login
 node mcp/bin/attelier-mcp.js doctor
+
+# 2B. Or install the 5 curated agent skills for ultra-low-token CLI workflows
+node cli/bin/attelier.mjs skills install --agent codex
+# Or: --agent claude
 ```
 
-If Corepack is not installed, replace `corepack pnpm@10.33.4` with
-`npx --yes pnpm@10.33.4`. Login asks for your App key (`dir_`) without echoing
-it and stores it in an owner-only file, outside this repository. Never put the
-key in a prompt, command argument or source file. Restart your client, check
-`/mcp`, and ask it to list your Attelier projects before spending credits.
+If Corepack is unavailable, replace `corepack pnpm@10.33.4` with `npx --yes pnpm@10.33.4`. Restart your client after `setup` and check `/mcp`. See [MCP Quickstart](docs/MCP_QUICKSTART.md), [Token Budget](docs/TOKEN_BUDGET.md), and the [portable archive guide](mcp/INSTALL.md).
 
-Create your own key in [Account → API Keys](https://app.attelier.ai): enable
-MCP read, write for editing, and spend only for paid work; choose a cap and
-expiry. API Console `atai_` keys do not work here. FFmpeg/ffprobe are optional
-for connecting and uploading, and required for local media inspection.
-The terminal workflow is tested on Linux; on Windows use WSL2.
+## Profiles
 
-The [installation guide](mcp/INSTALL.md) covers the optional prebuilt archive,
-rotation and removal. [Public docs](https://docs.attelier.ai/mcp/) explain the
-media workflow. Corepack/pnpm are build tools; the `private` fields in package
-metadata prevent accidental npm publication, not GitHub cloning.
+Pass `--profile <name>` or `ATTELIER_MCP_PROFILE=<name>`:
+- `core` (default): project inspect/edit/review, generation, AI Influencers overview, `style_guide`, `search_tools`, `call_tool` (17 tools).
+- `generate`: models, upload, quote/run/download, batch/jobs, AI Influencers generation + `search_tools`/`call_tool` (17 tools).
+- `edit`: full timeline editing, transcripts, coverage, review, delivery packs + `search_tools`/`call_tool` (27 tools).
+- `motion`: Remotion `motion_formats`, `motion_render`, `motion_source`, beat/media QC + `search_tools`/`call_tool` (18 tools).
+- `influencers`: persistent character sheets, scenes, motion transfer, item swap + `search_tools`/`call_tool` (13 tools).
+- `full`: all 80 public + local tools directly expanded.
 
 ## Repository layout
 
-Atte runtime: `kit/` contains provider-neutral tools, policies and skill
-registry; `harness/` contains the conversation and execution runtime the app's Studio uses; `mcp/` exposes the
-scoped stdio bridge; `motion/` holds the Remotion formats and media toolkit; `cli/` is the `attelier` API
-client; `skills/` contains authored workflows. The app's HTTP API
-retains ownership, persistence, revision and budget authority.
+- `kit/`: `@atte/kit` — provider-neutral tools, policies, prompt profiles, cinema controls, and Studio craft skills (`kit/craft-skills/` staged during build).
+- `mcp/`: `attelier-mcp` — profile-scoped stdio MCP bridge and onboarding (`setup`, `login`, `doctor`).
+- `cli/`: `attelier` — deterministic REST + AI Influencers + MCP + skill installer CLI.
+- `skills/`: 5 curated external agent skills (`attelier-video`, `attelier-generate`, `attelier-edit`, `attelier-motion`, `attelier-influencers`).
+- `plugin/`: Claude Code plugin shipping the 5 curated skills and `--profile core` MCP config.
+- `motion/` & `harness/`: `@attelier/motion` Remotion formats and Studio runtime.
 
 ```sh
-pnpm install --frozen-lockfile
 pnpm build
 pnpm typecheck
 pnpm lint
 pnpm test
-pnpm generate:mcp-docs
+pnpm generate:mcp-docs -- --check
+node scripts/measure-token-budget.mjs
 pnpm pack:release
 ```
-
-Use Node 22 and pnpm 10.33.4. No Rust compiler or app checkout is required.
-SDK dependencies are versioned, hashed archives in `vendor/`. Import a reviewed
-SDK release with `node scripts/import-release.mjs /path/to/release`, then install
-and test. The kit packages authored skills during build; installed consumers do
-not reach outside the package to load them. MCP runs compiled JavaScript.
-
-Connect to a configured backend using Studio's short-lived scoped access token.
-Never commit that token. Tests use local fixtures and never paid provider calls.
-See [kit and MCP contracts](docs/ATTE_KIT.md) and [development](docs/DEVELOPMENT.md).
-
-Motion exports default to the `web` profile (H.264 CRF 21, mastered audio,
-MP4 fast start). Set `profile: "master"` on `motion_render` to retain CRF 17.
-`shootout` accepts clips without generation metrics: unknown counters stay
-hidden and the race is omitted unless every clip supplies both metrics.
-`beats.race: 0` explicitly omits it. Pass a JSON object as `spec` and an array
-of strings as `endcard.tagline`; invalid nested values fail before probing
-shootout media. Media import paths may be relative to the working folder and
-retain the connector's existing symlink/confinement checks.

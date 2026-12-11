@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
 import { open, unlink } from 'node:fs/promises';
+import { resolveCliToken } from './auth.mjs';
 
 export class AttelierClient {
-  constructor({appUrl='https://api.attelier.ai',inferenceUrl='https://inference.attelier.ai',key,fetchImpl=fetch}) {
+  constructor({appUrl='https://api.attelier.ai',inferenceUrl='https://inference.attelier.ai',key,env=process.env,fetchImpl=fetch}) {
     for(const raw of [appUrl,inferenceUrl]) {
       const u=new URL(raw);
       if(u.username||u.password||u.search||u.hash||(u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(u.hostname))))throw new Error('API URLs require HTTPS or loopback HTTP without credentials, query or fragment');
     }
-    if(!key)throw new Error('Set ATTELIER_API_TOKEN');
-    Object.assign(this,{appUrl,inferenceUrl,key,fetchImpl});
+    const resolvedKey = key ?? resolveCliToken(env);
+    if(!resolvedKey)throw new Error('Set ATTELIER_API_TOKEN or run `attelier login`');
+    Object.assign(this,{appUrl,inferenceUrl,key:resolvedKey,fetchImpl});
   }
   async request(path,{app=false,method='GET',body,mime='application/json',idempotencyKey,raw=false}={}) {
     const origin=app?this.appUrl:this.inferenceUrl;
@@ -36,6 +38,22 @@ export class AttelierClient {
   cancel(id){return this.request(`/v1/requests/${encodeURIComponent(id)}/cancel`,{method:'POST',body:{}});}
   usage(){return this.request('/v1/usage',{app:true});}
   projects(id){return this.request('/v1/projects'+(id?'/'+encodeURIComponent(id):''),{app:true});}
+  influencers(id){return this.request('/v1/influencers'+(id?'/'+encodeURIComponent(id):''),{app:true});}
+  influencerQuote(id,parameters){return this.request(`/v1/influencers/${encodeURIComponent(id)}/quote`,{app:true,method:'POST',body:parameters});}
+  influencerStart(id,{quoteId,reservationId,idempotencyKey}){
+    if(!idempotencyKey)throw new Error('An explicit --idempotency-key is required');
+    return this.request(`/v1/influencers/${encodeURIComponent(id)}/jobs`,{app:true,method:'POST',body:{quoteId,...(reservationId?{reservationId}:{})},idempotencyKey});
+  }
+  async mcpRpc(method,params){
+    const envelope=await this.request('/mcp',{app:true,method:'POST',body:{jsonrpc:'2.0',id:1,method,...(params?{params}:{})}});
+    if(envelope?.error){
+      const err=new Error(envelope.error.message??'MCP call failed');
+      err.code=envelope.error.code;
+      err.data=envelope.error.data;
+      throw err;
+    }
+    return envelope?.result;
+  }
   async wait(id,{timeoutMs=600000,pollMs=1500}={}) {
     const deadline=Date.now()+timeoutMs;
     do {

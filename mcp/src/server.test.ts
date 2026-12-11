@@ -64,12 +64,15 @@ const startUpstream = async (
 const sendLines = async (
   upstreamUrl: string,
   lines: string[],
+  extraEnv: NodeJS.ProcessEnv = {},
+  extraArgs: string[] = [],
 ): Promise<Array<Record<string, unknown>>> => {
-  const child = spawn(process.execPath, [binary], {
+  const child = spawn(process.execPath, [binary, ...extraArgs], {
     env: {
       ...process.env,
       ATTELIER_API_URL: upstreamUrl,
       ATTELIER_API_TOKEN: "test-token",
+      ...extraEnv,
     },
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -96,11 +99,15 @@ test("the spawned server intersects Atte's public tools with the token-scoped AP
       : { content: [] },
   }));
   try {
-    const responses = await sendLines(upstream.url, [
-      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "Codex" } } }),
-      JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
-      JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
-    ]);
+    const responses = await sendLines(
+      upstream.url,
+      [
+        JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "Codex" } } }),
+        JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+        JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+      ],
+      { ATTELIER_MCP_PROFILE: "full" },
+    );
     assert.equal(responses.length, 2, "a notification must not produce a response");
 
     const initialize = responses[0]?.result as Record<string, unknown>;
@@ -535,5 +542,84 @@ test("motion_source sends a working-folder TSX file as the composition code and 
   } finally {
     if (previous === undefined) delete process.env.ATTELIER_MCP_ROOT; else process.env.ATTELIER_MCP_ROOT = previous;
     rmSync(root, { recursive: true, force: true }); rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("default core profile shrinks tools/list below 30% of full and discovers/calls excluded tools via search_tools + call_tool", async () => {
+  const readable = ATTE_PUBLIC_TOOLS.map(({ name }) => ({ name }));
+  const calls: string[] = [];
+  const upstream = await startUpstream((body) => {
+    if (body.method === "tools/list") return { jsonrpc: "2.0", id: body.id, result: { tools: readable } };
+    if (body.method === "tools/call") {
+      const name = String((body.params as { name?: string })?.name ?? "");
+      calls.push(name);
+      return { jsonrpc: "2.0", id: body.id, result: { content: [{ type: "text", text: JSON.stringify({ ok: name }) }], structuredContent: { ok: name } } };
+    }
+    return { jsonrpc: "2.0", id: body.id, result: {} };
+  });
+  try {
+    const [coreInit, coreList, searchRes, callRes] = await sendLines(upstream.url, [
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "Claude" } } }),
+      JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+      JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "search_tools", arguments: { query: "localize" } } }),
+      JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "call_tool", arguments: { name: "localize_project", arguments: { projectId: "p1", targetLanguages: ["es"] } } } }),
+    ]);
+    const [fullList] = await sendLines(upstream.url, [
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    ], {}, ["--profile", "full"]);
+
+    assert.match(String((coreInit?.result as { instructions?: string })?.instructions), /search_tools/);
+    const coreTools = (coreList?.result as { tools: Array<{ name: string }> }).tools;
+    const fullTools = (fullList?.result as { tools: Array<{ name: string }> }).tools;
+    assert.ok(coreTools.some(({ name }) => name === "search_tools"));
+    assert.ok(coreTools.some(({ name }) => name === "call_tool"));
+    assert.ok(coreTools.some(({ name }) => name === "list_influencers"));
+    assert.ok(!coreTools.some(({ name }) => name === "localize_project"));
+    assert.ok(JSON.stringify(coreTools).length < JSON.stringify(fullTools).length * 0.3, `expected core schema < 30% of full, got ${JSON.stringify(coreTools).length} vs ${JSON.stringify(fullTools).length}`);
+
+    const found = (searchRes?.result as { structuredContent: { items: Array<{ name: string }> } }).structuredContent.items;
+    assert.ok(found.some(({ name }) => name === "localize_project"));
+    assert.deepEqual((callRes?.result as { structuredContent: { ok: string } }).structuredContent, { ok: "localize_project" });
+    assert.deepEqual(calls, ["localize_project"]);
+
+    const [genList] = await sendLines(upstream.url, [
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    ], {}, ["--profile=generate"]);
+    const genTools = (genList?.result as { tools: Array<{ name: string }> }).tools;
+    assert.ok(genTools.some(({ name }) => name === "quote_influencer"));
+    assert.ok(!genTools.some(({ name }) => name === "commit_transaction"));
+  } finally {
+    await upstream.close();
+  }
+});
+
+test("contact_sheet suppresses base64 image blocks when an explicit output path is passed unless includeImage is true", async (context) => {
+  const { spawnSync } = await import("node:child_process");
+  if (spawnSync("ffmpeg", ["-version"], { stdio: "ignore" }).status !== 0) {
+    context.skip("ffmpeg unavailable");
+    return;
+  }
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(path.join(tmpdir(), "mcp-sheet-"));
+  const mp4 = path.join(dir, "sample.mp4");
+  const sheetDefault = path.join(dir, "sheet-default.png");
+  const sheetWithImage = path.join(dir, "sheet-image.png");
+  const gen = spawnSync("ffmpeg", ["-y", "-f", "lavfi", "-i", "color=c=black:s=160x90:d=1", "-r", "10", mp4], { stdio: "ignore" });
+  if (gen.status !== 0) {
+    rmSync(dir, { recursive: true, force: true });
+    context.skip("ffmpeg lavfi sample generation failed");
+    return;
+  }
+  const server = new AttelierMcpServer({ apiUrl: "https://attelier.test", apiToken: "t" });
+  try {
+    const a = await server.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "contact_sheet", arguments: { path: mp4, everySeconds: 0.5, output: sheetDefault } } }) as { content: Array<{ type: string }> };
+    assert.equal(a.content.some(({ type }) => type === "image"), false);
+    const b = await server.handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "contact_sheet", arguments: { path: mp4, everySeconds: 0.5, output: sheetWithImage, includeImage: true } } }) as { content: Array<{ type: string }> };
+    assert.equal(b.content.some(({ type }) => type === "image"), true);
+    const c = await server.handle({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "contact_sheet", arguments: { path: mp4, everySeconds: 0.5 } } }) as { content: Array<{ type: string }> };
+    assert.equal(c.content.some(({ type }) => type === "image"), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

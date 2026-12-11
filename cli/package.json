@@ -1,6 +1,6 @@
 {
   "name": "attelier",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Deterministic Attelier API client, separate from the Atte agent",
@@ -11,7 +11,8 @@
     "attelier": "./bin/attelier.mjs"
   },
   "exports": {
-    ".": "./src/client.mjs"
+    ".": "./src/client.mjs",
+    "./auth": "./src/auth.mjs"
   },
   "files": [
     "bin",
@@ -19,8 +20,8 @@
     "README.md"
   ],
   "scripts": {
-    "build": "node --check src/client.mjs && node --check bin/attelier.mjs",
-    "typecheck": "node --check src/client.mjs",
+    "build": "node --check src/auth.mjs && node --check src/client.mjs && node --check bin/attelier.mjs",
+    "typecheck": "node --check src/auth.mjs && node --check src/client.mjs",
     "test": "node --test test/*.test.mjs"
   }
 }

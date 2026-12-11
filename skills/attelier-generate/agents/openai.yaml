@@ -1,0 +1,6 @@
+interface:
+  display_name: "Attelier Generate"
+  short_description: "Model discovery, prompting, quoting, and generation on Attelier."
+  default_prompt: "Use $attelier-generate to quote and generate images, video, audio, or upscales on Attelier."
+policy:
+  allow_implicit_invocation: true

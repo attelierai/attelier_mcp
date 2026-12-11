@@ -15,7 +15,8 @@ test("the public surface is the exact golden path and every definition carries m
     "delivery_pack", "render_review", "outcome_evidence",
     "read_series", "save_series", "plan_episodes", "make_episode",
     "list_models", "get_model", "get_usage", "list_inference_requests", "upload_inference", "quote_inference", "start_inference", "get_inference", "cancel_inference", "download_inference",
-    "list_pipelines", "get_pipeline", "create_pipeline", "update_pipeline", "version_pipeline", "undo_pipeline", "pin_pipeline", "schedule_pipeline", "list_pipeline_runs", "cancel_workflow_run", "resume_workflow_run",
+    ...["list_pipelines", "get_pipeline", "create_pipeline", "update_pipeline", "version_pipeline", "undo_pipeline", "pin_pipeline", "schedule_pipeline", "list_pipeline_runs", "cancel_workflow_run", "resume_workflow_run"],
+    "list_influencers", "get_influencer", "save_influencer", "quote_influencer", "start_influencer_job",
     "discover_atelier", "list_agent_skills", "get_agent_skill", "list_projects", "create_project", "set_brief", "get_brief", "import_media", "prepare_project", "inspect_project", "search_media", "get_asset_evidence",
     "analyze_asset", "inspect_visual", "project_budget", "project_preservation", "editorial_plan", "compile_edit", "simulate_transaction", "commit_transaction", "checkpoint_project", "render_frame",
     "render_range", "review_project", "generate_coverage", "localize_project", "quote_job", "start_job", "get_job",
@@ -45,8 +46,8 @@ test("every scope is represented and read tools never mutate or spend", () => {
     ok(ATTE_PUBLIC_TOOLS.some((tool) => tool.scope === scope), `no ${scope} tool`);
   }
   const spend = ATTE_PUBLIC_TOOLS.filter(({ scope }) => scope === "spend").map(({ name }) => name);
-  deepStrictEqual(spend, ["start_capability_batch", "cancel_capability_batch", "make_episode", "start_inference", "schedule_pipeline", "cancel_workflow_run", "resume_workflow_run", "inspect_visual", "generate_coverage", "localize_project", "start_job"]);
-  deepStrictEqual(ATTE_PUBLIC_TOOLS.filter(({ spends }) => spends).map(({ name }) => name), ["start_capability_batch", "delivery_pack", "make_episode", "start_inference", "resume_workflow_run", "prepare_project", "analyze_asset", "inspect_visual", "review_project", "generate_coverage", "localize_project", "start_job"]);
+  deepStrictEqual(spend, ["start_capability_batch", "cancel_capability_batch", "make_episode", "start_inference", "schedule_pipeline", "cancel_workflow_run", "resume_workflow_run", "start_influencer_job", "inspect_visual", "generate_coverage", "localize_project", "start_job"]);
+  deepStrictEqual(ATTE_PUBLIC_TOOLS.filter(({ spends }) => spends).map(({ name }) => name), ["start_capability_batch", "delivery_pack", "make_episode", "start_inference", "resume_workflow_run", "start_influencer_job", "prepare_project", "analyze_asset", "inspect_visual", "review_project", "generate_coverage", "localize_project", "start_job"]);
 });
 
 test("review_project publicly accepts rhythm and bounded continuity checks", () => {

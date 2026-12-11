@@ -23,7 +23,7 @@ export function credentialEnv() {
 async function hiddenToken() {
   if (process.env.ATTELIER_API_TOKEN?.trim()) return process.env.ATTELIER_API_TOKEN.trim();
   if (!process.stdin.isTTY || !process.stdin.setRawMode) throw new Error('Run login in an interactive terminal, or supply ATTELIER_API_TOKEN through your secret manager.');
-  process.stderr.write('Paste your App key (dir_…, hidden), then Enter: ');
+  process.stderr.write('Paste your Workspace key (dir_…, hidden), then Enter: ');
   return new Promise((resolve, reject) => {
     let value = '';
     process.stdin.setRawMode(true); process.stdin.resume(); process.stdin.setEncoding('utf8');
@@ -37,7 +37,7 @@ async function hiddenToken() {
         if (character === '\r' || character === '\n') return finish();
         if (character === '\u007f' || character === '\b') value = value.slice(0, -1);
         else if (/^[A-Za-z0-9_-]$/.test(character)) value += character;
-        if (value.length > 4096) return finish(new Error('Invalid App key.'));
+        if (value.length > 4096) return finish(new Error('Invalid Workspace key.'));
       }
     };
     process.stdin.on('data', data);
@@ -46,29 +46,32 @@ async function hiddenToken() {
 
 async function check(env) {
   const { AttelierMcpServer, attelierMcpOptionsFromEnv } = await import('../dist/server.js');
-  const server = new AttelierMcpServer({ ...attelierMcpOptionsFromEnv(env), requestTimeoutMs: 20000 });
+  const options = attelierMcpOptionsFromEnv(env);
+  const server = new AttelierMcpServer({ ...options, requestTimeoutMs: 20000 });
   await server.handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'attelier-mcp-doctor', version: '1' } } });
   const result = await server.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-  console.log(`Connected: ${result.tools.length} tools available. No generation or rendering started.`);
+  const estTokens = Math.ceil(JSON.stringify(result.tools).length / 4);
+  console.log(`Connected: ${result.tools.length} tools available (profile: ${options.profile ?? 'core'}, ~${estTokens} schema tokens). No generation or rendering started.`);
 }
 
-export async function onboarding(args) {
+export async function onboarding(args, options = {}) {
   const [command, client, ...extra] = args;
+  const profile = options.profile || process.env.ATTELIER_MCP_PROFILE || 'core';
   if (command === '--help' || command === 'help') {
-    console.log('Attelier MCP\n\nlogin          Save an App key securely (hidden prompt; replaces the saved key)\nsetup claude   Register in Claude Code for this user\nsetup codex    Register in Codex\ndoctor         Check authentication, tools and optional media dependencies\n\nWithout arguments: serve MCP over stdio.\nGuide: https://docs.attelier.ai/mcp/'); return;
+    console.log('Attelier MCP\n\nlogin          Save a Workspace key securely (hidden prompt; replaces the saved key)\nsetup claude   Register in Claude Code for this user (--profile core|generate|edit|motion|influencers|full)\nsetup codex    Register in Codex (--profile ...)\ndoctor         Check authentication, active profile tools and optional media dependencies\n\nWithout commands: serve MCP over stdio (default profile: core).\nGuide: https://docs.attelier.ai/mcp/'); return;
   }
   if (command === 'login' && !client) {
     const token = await hiddenToken();
-    if (!/^dir_[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('Use an App key beginning dir_ from Account → API Keys, not an atai_ API Console key.');
-    await check({ ...process.env, ATTELIER_API_TOKEN: token });
+    if (!/^dir_[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('Use a Workspace key beginning dir_ from Account → Workspace Keys, not an atai_ API Console key.');
+    await check({ ...process.env, ATTELIER_API_TOKEN: token, ATTELIER_MCP_PROFILE: profile });
     const file = tokenFile(); const directory = path.dirname(file);
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     const temporary = path.join(directory, `.mcp-token-${randomUUID()}`);
     writeFileSync(temporary, `${token}\n`, { mode: 0o600, flag: 'wx' }); renameSync(temporary, file);
-    console.log('App key saved in your private token file. It is not copied into client configuration.'); return;
+    console.log('Workspace key saved in your private token file (~/.config/attelier/mcp-token). It is not copied into client configuration.'); return;
   }
   if (command === 'doctor' && !client) {
-    await check(credentialEnv());
+    await check({ ...credentialEnv(), ATTELIER_MCP_PROFILE: profile });
     for (const executable of ['ffmpeg', 'ffprobe']) {
       const found = spawnSync(executable, ['-version'], { stdio: 'ignore' }).status === 0;
       console.log(`${found ? 'OK' : 'Optional dependency missing'}: ${executable}${found ? '' : ' (needed for local media inspection/rendering; remote tools remain available)'}`);
@@ -82,13 +85,13 @@ export async function onboarding(args) {
     // Store paths only, never the credential. Both clients can start independently of a shell export.
     const apiUrl = process.env.ATTELIER_API_URL || production;
     const { attelierMcpOptionsFromEnv } = await import('../dist/server.js');
-    attelierMcpOptionsFromEnv({ ATTELIER_API_URL: apiUrl, ATTELIER_API_TOKEN: 'configuration-check' });
+    const validated = attelierMcpOptionsFromEnv({ ATTELIER_API_URL: apiUrl, ATTELIER_API_TOKEN: 'configuration-check', ATTELIER_MCP_PROFILE: profile });
     const binary = fileURLToPath(new URL('./attelier-mcp.js', import.meta.url));
-    const commandArgs = ['mcp', 'add', ...(client === 'claude' ? ['--scope', 'user'] : []), 'attelier', '--env', `ATTELIER_API_URL=${apiUrl}`, '--env', `ATTELIER_API_TOKEN_FILE=${tokenFile()}`, '--', process.execPath, binary];
+    const commandArgs = ['mcp', 'add', ...(client === 'claude' ? ['--scope', 'user'] : []), 'attelier', '--env', `ATTELIER_API_URL=${apiUrl}`, '--env', `ATTELIER_API_TOKEN_FILE=${tokenFile()}`, '--', process.execPath, binary, '--profile', validated.profile];
     const result = spawnSync(cli, commandArgs, { stdio: 'pipe' });
     // Client output may include an unrelated saved credential; do not echo it.
     if (result.status !== 0) throw new Error(`${client} could not register attelier. Inspect its MCP configuration and retry; existing configuration has not been removed.`);
-    console.log(`Attelier registered in ${client}. Run login if needed, restart ${client}, then check /mcp. Keep this connector folder in place.`); return;
+    console.log(`Attelier registered in ${client} (profile: ${validated.profile}). Run login if needed, restart ${client}, then check /mcp. Keep this connector folder in place.`); return;
   }
   throw new Error('Unknown command. Use --help, login, setup claude, setup codex, or doctor.');
 }

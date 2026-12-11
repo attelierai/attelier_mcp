@@ -21,6 +21,7 @@ import { toMcpTools } from "@atte/kit/tool-adapters";
 import { uploadLocalMedia, readLocalBrief, readLocalSource } from "./local-upload.ts";
 import { downloadRender } from "./local-download.ts";
 import { LOCAL_TOOLS, localTool, runLocalTool, type LocalApi } from "./local-tools.ts";
+import { CALL_TOOL_DECLARATION, PROFILE_TOOLS, SEARCH_TOOLS_DECLARATION, parseMcpProfile, type McpProfile } from "./profiles.ts";
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 
@@ -34,6 +35,8 @@ export type AttelierMcpServerOptions = {
   apiUrl: string;
   /** API bearer token with at least `mcp:read`. */
   apiToken: string;
+  /** Active toolset profile (defaults to `core` from env, `full` for legacy programmatic callers). */
+  profile?: McpProfile;
   fetch?: AttelierMcpFetch;
   /** Fail a forwarded call rather than hanging a client's turn. */
   requestTimeoutMs?: number;
@@ -91,7 +94,8 @@ export const attelierMcpOptionsFromEnv = (
   if (!apiToken) {
     throw new Error("ATTELIER_API_TOKEN is required: attelier-mcp never calls the Attelier API unauthenticated.");
   }
-  return { apiUrl: apiUrl.replace(/\/+$/, ""), apiToken };
+  const profile = parseMcpProfile(env.ATTELIER_MCP_PROFILE);
+  return { apiUrl: apiUrl.replace(/\/+$/, ""), apiToken, profile };
 };
 
 export class AttelierMcpServer {
@@ -197,6 +201,61 @@ export class AttelierMcpServer {
     return this.forwardRequest("tools/call", { name, arguments: args ?? {} });
   }
 
+  private activeProfile(): McpProfile {
+    return this.options.profile ?? "full";
+  }
+
+  private async visibleToolNames(): Promise<Set<string>> {
+    const upstream = asObject(await this.forwardRequest("tools/list"));
+    const listed = Array.isArray(upstream?.tools) ? upstream.tools : [];
+    return new Set(listed.flatMap((tool) => {
+      const name = asObject(tool)?.name;
+      return typeof name === "string" ? [name] : [];
+    }));
+  }
+
+  private filterRemoteTools(visibleNames: Set<string>) {
+    return toMcpTools().filter(({ name }) => visibleNames.has(name)).map((tool) => tool.name === "set_brief"
+      ? { ...tool, inputSchema: { ...tool.inputSchema, required: ["projectId", "expectedRevision", "expectedPlanVersion"] } }
+      : tool);
+  }
+
+  private async runSearchTools(args: Record<string, unknown>) {
+    const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
+    const category = typeof args.category === "string" ? args.category.trim().toLowerCase() : undefined;
+    const rawLimit = typeof args.limit === "number" && Number.isSafeInteger(args.limit) ? args.limit : 20;
+    const limit = Math.max(1, Math.min(80, rawLimit));
+    const visible = await this.visibleToolNames();
+    const remote = this.filterRemoteTools(visible).map((tool) => {
+      const meta = ATTE_PUBLIC_TOOLS.find((entry) => entry.name === tool.name);
+      return {
+        name: tool.name,
+        category: meta?.category ?? "read",
+        scope: meta?.scope ?? "read",
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+      };
+    });
+    const local = LOCAL_TOOLS.map(({ name, description, inputSchema }) => ({
+      name,
+      category: "local" as const,
+      scope: "local" as const,
+      description,
+      inputSchema,
+    }));
+    const matches = [...remote, ...local].filter((entry) => {
+      if (category && entry.category !== category) return false;
+      if (!query) return true;
+      return entry.name.toLowerCase().includes(query) || entry.description.toLowerCase().includes(query);
+    });
+    const items = matches.slice(0, limit);
+    const payload = { profile: this.activeProfile(), total: matches.length, items };
+    return {
+      structuredContent: payload,
+      content: [{ type: "text", text: JSON.stringify(payload, null, 1) }],
+    };
+  }
+
   async handle(request: JsonRpcRequest): Promise<unknown> {
     if (request.jsonrpc !== "2.0" || typeof request.method !== "string") {
       throw new AttelierMcpBridgeError(INVALID_REQUEST, "Invalid JSON-RPC request.");
@@ -205,8 +264,12 @@ export class AttelierMcpServer {
       const client = asObject(asObject(request.params)?.clientInfo)?.name;
       this.declaredClient = typeof client === "string" && client.length <= 100 && !/[\x00-\x1f\x7f]/.test(client) ? client : undefined;
       await this.forwardRequest("initialize", asObject(request.params));
+      const profile = this.activeProfile();
+      const discoveryHint = profile === "full"
+        ? ""
+        : ` Active profile "${profile}": call search_tools + call_tool to reach specialized tools outside this profile.`;
       return {
-        instructions: `${ATTE_EDITING_GUIDANCE}\nFor durable taste corrections call record_preference with the person's evidence. For generation without a project use list_models, quote_inference, start_inference with an explicit idempotencyKey, then get_inference and download_inference. Conversations stay in your application.`,
+        instructions: `${ATTE_EDITING_GUIDANCE}\nFor durable taste corrections call record_preference with the person's evidence. For generation without a project use list_models, quote_inference, start_inference with an explicit idempotencyKey, then get_inference and download_inference. Conversations stay in your application.${discoveryHint}`,
         protocolVersion: ATTE_MCP_PROTOCOL_VERSION,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: ATTELIER_MCP_SERVER_NAME, version: ATTE_MCP_SERVER_VERSION },
@@ -215,19 +278,23 @@ export class AttelierMcpServer {
     if (request.method === "notifications/initialized") return {};
     if (request.method === "ping") return {};
     // The API filters by the token's scopes; intersect that authenticated list
-    // with the local public allowlist so neither internal nor unauthorized
-    // tools become visible through the bridge.
+    // with the local public allowlist and active profile so neither internal
+    // nor unauthorized tools become visible through the bridge.
     if (request.method === "tools/list") {
-      const upstream = asObject(await this.forwardRequest("tools/list"));
-      const listed = Array.isArray(upstream?.tools) ? upstream.tools : [];
-      const visibleNames = new Set(listed.flatMap((tool) => {
-        const name = asObject(tool)?.name;
-        return typeof name === "string" ? [name] : [];
-      }));
-      const remote = toMcpTools().filter(({ name }) => visibleNames.has(name)).map((tool) => tool.name === "set_brief"
-        ? { ...tool, inputSchema: { ...tool.inputSchema, required: ["projectId", "expectedRevision", "expectedPlanVersion"] } }
-        : tool);
-      return { tools: [...remote, ...LOCAL_TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))] };
+      const visibleNames = await this.visibleToolNames();
+      const allRemote = this.filterRemoteTools(visibleNames);
+      const allLocal = LOCAL_TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+      const profile = this.activeProfile();
+      if (profile === "full") {
+        return { tools: [...allRemote, ...allLocal] };
+      }
+      const spec = PROFILE_TOOLS[profile];
+      const remoteSet = new Set(spec.remote);
+      const localSet = new Set(spec.local);
+      const remote = allRemote.filter(({ name }) => remoteSet.has(name));
+      const local = allLocal.filter(({ name }) => localSet.has(name));
+      const discovery = spec.includeDiscoveryMeta ? [SEARCH_TOOLS_DECLARATION, CALL_TOOL_DECLARATION] : [];
+      return { tools: [...remote, ...local, ...discovery] };
     }
     if (request.method !== "tools/call") {
       throw new AttelierMcpBridgeError(METHOD_NOT_FOUND, `Unknown MCP method ${request.method}.`);
@@ -235,6 +302,22 @@ export class AttelierMcpServer {
     const params = asObject(request.params);
     const name = typeof params?.name === "string" ? params.name : "";
     if (!name) throw new AttelierMcpBridgeError(INVALID_PARAMS, "A tool name is required.");
+    if (name === "search_tools") {
+      const searchArgs = params?.arguments === undefined ? {} : asObject(params.arguments);
+      if (!searchArgs) throw new AttelierMcpBridgeError(INVALID_PARAMS, "Tool arguments must be an object.");
+      return this.runSearchTools(searchArgs);
+    }
+    if (name === "call_tool") {
+      const callArgs = params?.arguments === undefined ? undefined : asObject(params.arguments);
+      if (!callArgs) throw new AttelierMcpBridgeError(INVALID_PARAMS, "Tool arguments must be an object.");
+      const targetName = typeof callArgs.name === "string" ? callArgs.name.trim() : "";
+      if (!targetName || targetName === "search_tools" || targetName === "call_tool") {
+        throw new AttelierMcpBridgeError(INVALID_PARAMS, "call_tool requires a concrete public or local tool name.");
+      }
+      const targetArgs = callArgs.arguments === undefined ? {} : asObject(callArgs.arguments);
+      if (!targetArgs) throw new AttelierMcpBridgeError(INVALID_PARAMS, "call_tool.arguments must be an object.");
+      return this.handle({ jsonrpc: "2.0", id: request.id ?? 1, method: "tools/call", params: { name: targetName, arguments: targetArgs } });
+    }
     const local = localTool(name);
     if (local) {
       const localArgs = params?.arguments === undefined ? {} : asObject(params.arguments);

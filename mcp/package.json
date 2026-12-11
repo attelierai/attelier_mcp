@@ -1,6 +1,6 @@
 {
   "name": "attelier-mcp",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "private": true,
   "type": "module",
   "description": "Attelier's stdio MCP server. Exposes Atte's public tools to Claude Code, Codex and any MCP client.",

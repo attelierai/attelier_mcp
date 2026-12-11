@@ -1,6 +1,6 @@
 {
   "name": "@atte/kit",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
   "type": "module",
   "description": "Atte's provider-neutral tools, skills, prompts and policies. No UI, HTTP or storage dependency.",
@@ -96,6 +96,22 @@
     "./prompt-enhancement": {
       "types": "./src/prompt-enhancement.ts",
       "default": "./dist/prompt-enhancement.js"
+    },
+    "./model-prompt-profiles": {
+      "types": "./src/model-prompt-profiles.ts",
+      "default": "./dist/model-prompt-profiles.js"
+    },
+    "./cinema-controls": {
+      "types": "./src/cinema-controls.ts",
+      "default": "./dist/cinema-controls.js"
+    },
+    "./influencer-tools": {
+      "types": "./src/influencer-tools.ts",
+      "default": "./dist/influencer-tools.js"
+    },
+    "./editing-guidance": {
+      "types": "./src/editing-guidance.ts",
+      "default": "./dist/editing-guidance.js"
     },
     "./pipeline-tools": "./dist/pipeline-tools.js",
     "./*": {

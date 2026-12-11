@@ -41,6 +41,11 @@ The public MCP surface is generated from the canonical catalog and currently con
 - `list_pipeline_runs` `{ pipelineId }` — Inspect generations with captured sources, content, effective profile, costs, errors, job ids and independent Studio projects.
 - `cancel_workflow_run` `{ runId }` — Cancel a running or approval-blocked workflow and its remaining stages.
 - `resume_workflow_run` `{ runId }` — Resume a failed durable workflow from its recorded stage.
+- `list_influencers` `{}` — List persistent AI Influencer characters saved in this workspace (id, name, revision, reference status).
+- `get_influencer` `{ influencerId }` — Read one AI Influencer character, its attached reference portraits/items, and recent generation runs.
+- `save_influencer` `{ influencerId?, name?, config?, identityAssetId?, referenceAssetId?, itemAssetIds?, expectedRevision? }` — Create (omit influencerId, supply name) or update (supply influencerId and expectedRevision) an AI Influencer character profile and reference asset bindings.
+- `quote_influencer` `{ influencerId, expectedRevision, mode, providerId, prompt?, sceneId?, sourceAssetId?, videoAssetId?, parameters? }` — Price a sheet, scene, video, motion, or swap generation starring a saved AI Influencer character without spending credits.
+- `start_influencer_job` `{ influencerId, quoteId, reservationId?, idempotencyKey }` — Start a quoted AI Influencer generation idempotently; this is the spend point and requires mcp:spend.
 - `discover_atelier` `{}` — Discover Attelier use cases, capabilities, providers, workflows and public tool entrypoints.
 - `list_agent_skills` `{}` — Discover versioned Attelier use-case and craft discipline skills available to the harness.
 - `get_agent_skill` `{ skillId }` — Load one versioned Attelier use-case or craft discipline skill after discovery.
@@ -79,13 +84,11 @@ Use Studio's agent-access control to create a short-lived least-privilege comman
 
 ## Deterministic edit loop
 
-Choose the editing method from the requested result and the current project, preserving the creator's approved choices.
-- For a new edit or substantial creative work, load get_agent_skill with skillId "video-craft". Use list_agent_skills and get_agent_skill for the relevant discipline only; a small correction does not need the whole library.
-- For designed motion, typography and animated comparisons, load "motion-design". Discover existing formats with motion_formats {summaryOnly:true} and read just a fitting format. When none fits, use motion_source and motion_render_source for a custom Remotion component with versioned project media. Keep the brief intact.
-- For an existing editable timeline or ordinary cuts, use inspect_project, compile_edit, simulation and commit_transaction against the inspected revision. Use FFmpeg for media preparation, encoding and suitable simple edits. Keep sources/specs for rendered compositions; importing an MP4 does not create editable layers.
-- For whole-video upscale or compression, first call list_models and get_model. If a Vidaio model is available, keep the source unchanged and save a project version when working in a project, upload it through upload_inference, then compose videoUploadUrl as the internal /v1/uploads/<id>/content path from the returned id, quote the exact operation, and start only with spend authority. Vidaio upscale standard/premium uses upscaleFactor 2 or 4; for compression, Low favors smaller files, Medium balances size and quality, and High preserves more quality. Poll with get_inference, download the completed video, then import it as a separate Library asset/version; never overwrite or claim it recovered missing source detail. An existing Library asset uses its own store: prefer its discovered video_upscale/video_compress capability route; otherwise download it locally and use this inference-upload flow. Availability and prices come only from the live model/quote response.
-- Read the material and relevant style_guide when available. Check representative stills and a short motion/audio preview before an expensive final render. Technical QC does not prove creative quality; inspect the actual result and report unreviewed dimensions honestly.
-- On a correction, reuse the current source and change only the requested scope. Check preservation separately from whether the requested change happened. Quotes, spending authority, revision checks and tool availability remain binding.
+Choose tools from the task, preserving approved edits, budgets, and revisions.
+- Editing/craft: load get_agent_skill ("video-craft" or discipline id); inspect_project -> compile_edit -> review -> commit_transaction.
+- Motion graphics: call motion_formats {summaryOnly:true} or motion_source + motion_render_source; load "motion-design" skill if custom.
+- Generation & Vidaio upscale/compress: call list_models + quote before start with an explicit idempotencyKey (use attelier CLI or attelier-generate skill for model/Vidaio details).
+- Keep originals intact, check representative frames/audio before final export, and report uninspected aspects honestly.
 
 1. Call `discover_atelier`, `list_projects`, then `inspect_project`. Use `rangeSeconds` plus `include` for focused evidence.
 2. Create a checkpoint with `checkpoint_project { action: "create", expectedRevision, name }` before risky edits.

@@ -1,14 +1,23 @@
 /** Small, authored visual recipes shared by Create, the API and future Atte callers. */
 export const CREATE_STYLE_VERSION = 1;
-export const CREATE_STYLE_CAPABILITIES = ["text_to_image", "image_to_image", "product_shot"] as const;
+export const CREATE_STYLE_CAPABILITIES = [
+  "text_to_image",
+  "image_to_image",
+  "product_shot",
+  "text_to_video",
+  "image_to_video",
+  "reference_to_video",
+] as const;
 
 export const CREATE_STYLES = [
-  { id: "anime", name: "Anime", description: "Clean lines, painted worlds", recipe: "Render as a polished 2D anime illustration: controlled line weight, clean cel shading, coherent character proportions, a readable silhouette and a painted background with a clear focal hierarchy." },
-  { id: "watercolor", name: "Watercolor", description: "Soft washes, paper texture", recipe: "Render as a traditional watercolor illustration on subtly textured paper: translucent pigment washes, varied soft and crisp edges, restrained layering and selective detail around the focal subject." },
-  { id: "pixel-art", name: "Pixel art", description: "Crisp pixels, deliberate detail", recipe: "Render as intentional pixel art: a consistent coarse pixel grid, crisp pixel edges, readable clusters, a limited harmonious palette and selective dithering. Keep detail at the same pixel scale throughout." },
-  { id: "3d-render", name: "3D render", description: "Tactile shapes, soft light", recipe: "Render as a polished stylized 3D scene: coherent sculpted forms, tactile materials, believable contact shadows, soft global illumination and a clear silhouette. Keep material scale and lighting consistent." },
-  { id: "cinematic", name: "Cinematic", description: "Natural texture, film depth", recipe: "Render as a cinematic photographic still: motivated directional lighting, natural material texture, controlled highlight rolloff, coherent perspective and subtle atmospheric depth. Let the requested scene determine the mood and palette." },
-  { id: "product-photo", name: "Product photo", description: "Precise detail, studio polish", recipe: "Render as premium product photography: faithful product geometry, precise material detail, controlled studio reflections and a clean visual hierarchy. Preserve supplied logos, labels and colors. Use an uncluttered background only when the user has not specified an environment." },
+  { id: "anime", name: "Anime", description: "Clean lines, painted worlds", hasPreviewAsset: true, accent: "#e85d75", recipe: "Polished 2D anime visual style with controlled line weight, clean cel shading, coherent proportions, and a painted atmospheric backdrop." },
+  { id: "watercolor", name: "Watercolor", description: "Soft washes, paper texture", hasPreviewAsset: true, accent: "#4d8fd6", recipe: "Traditional watercolor on textured cold-press paper with translucent pigment washes, varied soft and crisp edges, and selective focal detail." },
+  { id: "pixel-art", name: "Pixel art", description: "Crisp pixels, deliberate detail", hasPreviewAsset: true, accent: "#8b5cf6", recipe: "Cohesive pixel art on a consistent coarse grid with crisp unblurred pixels, readable clusters, a limited harmonious palette, and subtle dithering." },
+  { id: "3d-render", name: "3D render", description: "Tactile shapes, soft light", hasPreviewAsset: true, accent: "#f59e0b", recipe: "Stylized tactile 3D render with sculpted forms, physically plausible contact shadows, soft global illumination, and clean material separation." },
+  { id: "cinematic", name: "Cinematic", description: "Natural texture, film depth", hasPreviewAsset: true, accent: "#d97706", recipe: "Cinematic live-action film look with motivated directional lighting, organic texture, natural highlight rolloff, coherent optics, and atmospheric depth." },
+  { id: "product-photo", name: "Product photo", description: "Precise detail, studio polish", hasPreviewAsset: true, accent: "#0d9488", recipe: "Commercial studio product photography with accurate geometry, crisp labels and logos, controlled specular reflections, and a clean visual hierarchy." },
+  { id: "documentary-handheld", name: "Documentary", description: "Natural motion, candid grain", hasPreviewAsset: false, accent: "#52525b", recipe: "Observational 35mm documentary look with subtle natural grain, authentic ambient daylight, organic framing, and unvarnished realism." },
+  { id: "neon-noir", name: "Neon noir", description: "Deep shadows, rain & neon", hasPreviewAsset: false, accent: "#db2777", recipe: "Moody neon-noir cinematography with deep velvet shadows, wet reflective surfaces, cyan-magenta practical glow, and sharp subject separation." },
 ] as const;
 
 export type CreateStyleId = typeof CREATE_STYLES[number]["id"];
@@ -27,17 +36,23 @@ export const readCreateStyleSource = (value: unknown): CreateStyleSource | undef
   return { id: style.id, version: CREATE_STYLE_VERSION, sourcePrompt: source.sourcePrompt };
 };
 
+const REFERENCE_CAPABILITIES = new Set(["image_to_image", "product_shot", "image_to_video", "reference_to_video"]);
+
 /** Pure and idempotent: the original text is authoritative, never an already expanded prompt. */
 export const compileCreateStyleInput = (capability: string, input: unknown): unknown => {
   if (!input || typeof input !== "object" || Array.isArray(input) || !("createStyle" in input)) return input;
   const source = readCreateStyleSource(input.createStyle);
-  if (!source) throw new Error("This image style is unavailable or out of date. Choose a style again.");
-  if (!supportsCreateStyle(capability)) throw new Error("Styles are available for image generation and image restyling only.");
+  if (!source) throw new Error("This style is unavailable or out of date. Choose a style again.");
+  if (!supportsCreateStyle(capability)) throw new Error("Styles are available for image and video creation only.");
   const style = createStyleById(source.id)!;
-  const reference = capability === "text_to_image" ? "" : "Restyle the provided image while preserving its subjects, identity and layout, except for changes explicitly requested below.\n\n";
+  const cleanSource = source.sourcePrompt.trim();
+  const base = REFERENCE_CAPABILITIES.has(capability)
+    ? `${cleanSource} (while preserving the supplied subjects, identity, and layout).`
+    : cleanSource;
+  const prompt = base.includes(style.recipe) ? base : `${base} ${style.recipe}`;
   return {
     ...input,
-    prompt: `${reference}Creator's request:\n${source.sourcePrompt.trim()}\n\nVisual treatment:\n${style.recipe}\n\nPreserve the creator's explicit content, exact wording, counts, colors and restrictions. Those requirements take precedence over stylistic defaults. Do not add subjects, props or lettering that were not requested.`,
+    prompt,
     createStyle: source,
   };
 };

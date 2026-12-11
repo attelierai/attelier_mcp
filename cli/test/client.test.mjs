@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { AttelierClient } from '../src/client.mjs';
 
 const runCli = async (args,{env={}}={}) => {
@@ -106,4 +109,80 @@ test('CLI refuses unsafe API URLs and never follows an authenticated redirect',a
     const result=await runCli(['models','--json'],{env:{ATTELIER_INFERENCE_URL:upstream.url,ATTELIER_API_URL:upstream.url}});
     assert.equal(result.code,1);assert.match(result.err,/fetch failed/i);assert.equal(destinationHits,0);
   } finally { await upstream.close(); }
+});
+
+test('login, doctor, influencers, mcp, and skills commands work deterministically without echoing tokens', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'attelier-cli-'));
+  const tokenFile = path.join(dir, 'mcp-token');
+  const quoteFile = path.join(dir, 'quote.json');
+  const skillsDest = path.join(dir, 'skills-out');
+  const validToken = `dir_${'b'.repeat(43)}`;
+  writeFileSync(quoteFile, JSON.stringify({ expectedRevision: 2, mode: 'scene', providerId: 'flux-2', prompt: 'Editorial portrait' }));
+  const requests = [];
+  const upstream = await listen(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const bodyText = Buffer.concat(chunks).toString();
+    requests.push({ method: req.method, url: req.url, idem: req.headers['idempotency-key'], body: bodyText ? JSON.parse(bodyText) : undefined });
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/v1/usage') return res.end(JSON.stringify({ balanceCredits: 500 }));
+    if (req.url === '/v1/models') return res.end(JSON.stringify({ models: [{ id: 'minimax/h3' }] }));
+    if (req.url === '/v1/influencers') return res.end(JSON.stringify([{ id: 'inf-1', name: 'Maya', revision: 2 }]));
+    if (req.url === '/v1/influencers/inf-1/quote') return res.end(JSON.stringify({ quote: { id: 'q-inf-1', credits: 12 }, characterRevision: 2 }));
+    if (req.url === '/v1/influencers/inf-1/jobs') return res.end(JSON.stringify({ id: 'job-inf-1', status: 'queued' }));
+    if (req.url === '/mcp') {
+      const rpc = JSON.parse(bodyText);
+      if (rpc.method === 'tools/list') return res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { tools: [{ name: 'list_projects' }] } }));
+      if (rpc.method === 'tools/call') return res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { structuredContent: { called: rpc.params.name, args: rpc.params.arguments } } }));
+    }
+    res.statusCode = 404;
+    res.end(JSON.stringify({ error: 'not found' }));
+  });
+  try {
+    const baseEnv = { ATTELIER_API_URL: upstream.url, ATTELIER_INFERENCE_URL: upstream.url, ATTELIER_API_TOKEN_FILE: tokenFile };
+    const loginRes = await runCli(['login', '--json'], { env: { ...baseEnv, ATTELIER_API_TOKEN: validToken } });
+    assert.equal(loginRes.code, 0, loginRes.err);
+    assert.ok(!loginRes.out.includes(validToken));
+    assert.equal(readFileSync(tokenFile, 'utf8').trim(), validToken);
+    assert.equal(statSync(tokenFile).mode & 0o777, 0o600);
+
+    const noEnvToken = { ...baseEnv, ATTELIER_API_TOKEN: '' };
+    const docRes = await runCli(['doctor', '--json'], { env: noEnvToken });
+    assert.equal(docRes.code, 0, docRes.err);
+    const doc = JSON.parse(docRes.out);
+    assert.equal(doc.ok, true);
+    assert.equal(doc.tokenSource, 'file');
+
+    const infList = await runCli(['influencers', '--json'], { env: noEnvToken });
+    assert.equal(infList.code, 0, infList.err);
+    assert.equal(JSON.parse(infList.out)[0].id, 'inf-1');
+
+    const infQuote = await runCli(['influencer-quote', 'inf-1', '--input', quoteFile, '--json'], { env: noEnvToken });
+    assert.equal(infQuote.code, 0, infQuote.err);
+    assert.equal(JSON.parse(infQuote.out).quote.id, 'q-inf-1');
+
+    const infRun = await runCli(['influencer-run', 'inf-1', '--quote', 'q-inf-1', '--idempotency-key', 'inf-idem-1', '--json'], { env: noEnvToken });
+    assert.equal(infRun.code, 0, infRun.err);
+    assert.equal(JSON.parse(infRun.out).id, 'job-inf-1');
+    assert.equal(requests.find((r) => r.url === '/v1/influencers/inf-1/jobs')?.idem, 'inf-idem-1');
+
+    const mcpList = await runCli(['mcp', 'list', '--json'], { env: noEnvToken });
+    assert.equal(mcpList.code, 0, mcpList.err);
+    assert.equal(JSON.parse(mcpList.out).tools[0].name, 'list_projects');
+
+    const mcpCall = await runCli(['mcp', 'call', 'list_projects', '--args', '{"limit":5}', '--json'], { env: noEnvToken });
+    assert.equal(mcpCall.code, 0, mcpCall.err);
+    assert.deepEqual(JSON.parse(mcpCall.out).structuredContent, { called: 'list_projects', args: { limit: 5 } });
+
+    const skList = await runCli(['skills', 'list', '--json'], { env: noEnvToken });
+    assert.equal(skList.code, 0, skList.err);
+    assert.ok(JSON.parse(skList.out).skills.length >= 5);
+
+    const skInstall = await runCli(['skills', 'install', '--dest', skillsDest, '--json'], { env: noEnvToken });
+    assert.equal(skInstall.code, 0, skInstall.err);
+    assert.ok(existsSync(path.join(skillsDest, 'attelier-generate', 'SKILL.md')));
+  } finally {
+    await upstream.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

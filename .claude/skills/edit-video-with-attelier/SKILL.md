@@ -1,6 +1,6 @@
 ---
 name: edit-video-with-attelier
-description: Edit a video project in Attelier end to end from Claude Code using only the public `atelier` MCP surface (23 tools), starting from a stored brief and measured story coverage. Use when the user asks to cut, extend, fix, localize or export a project, or to bring new clips into it.
+description: Edit a video project in Attelier end to end from Claude Code using the public `atelier` MCP surface (`core` or `edit` profile with `search_tools`/`call_tool`), starting from a stored brief and measured story coverage. Use when the user asks to cut, extend, fix, localize or export a project, or to bring new clips into it.
 ---
 
 # Edit a video with Attelier
@@ -22,10 +22,9 @@ write the exact call and error to `notes/<project>-session-findings.md` and cont
 
 ## Setup check
 
-1. `/mcp` must list `atelier` with 23 tools. If it does not: `.mcp.json` launches
-   `node mcp/bin/attelier-mcp.js` and needs `ATTELIER_API_TOKEN` exported before Claude Code
-   started (`export ATTELIER_API_TOKEN=$(grep '^ATTELIER_API_TOKEN=' .env | cut -d= -f2-)`). Never print
-   the token, never write it to a file or the conversation.
+1. `/mcp` must list `attelier` (or `atelier`). If it does not: `.mcp.json` launches
+   `node mcp/bin/attelier-mcp.js --profile core` (use `attelier login` or export `ATTELIER_API_TOKEN` before Claude Code starts). Never print
+   the token, never write it to a file or the conversation. Use `search_tools` + `call_tool` when a specialized tool sits outside the active profile.
 2. `discover_atelier` once, then `list_projects`. If the named project does not exist, create it with `create_project {name, frameRate?, width?, height?}`; then run the first `inspect_project`.
    Note `revision`, frame rate, profile, duration and the elements with their `timelineRange` in seconds.
 3. Start the editorial session with `set_brief` pinned to that revision (`fromPath` for `--brief`), then

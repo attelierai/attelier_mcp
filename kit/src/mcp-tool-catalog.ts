@@ -4,13 +4,17 @@ import { CAPABILITY_BATCH_TOOLS } from "./batch-tools.js";
 import { DELIVERY_TOOLS } from "./delivery-tools.js";
 import { SERIES_TOOLS } from "./series-tools.js";
 import { MOTION_SOURCE_TOOLS } from "./motion-source-tools.js";
+import { INFLUENCER_TOOLS } from "./influencer-tools.js";
 import {
   atteCatalogProfilesForQualityProfile,
   SOURCE_INSPECTION_SCHEMA,
   type AtteCatalogProfile,
 } from "./tool-catalog.js";
 
-import { PROJECT_BRIEF_SCHEMA } from "./project-brief-schema.js";
+const COMPACT_BRIEF_SCHEMA = {
+  type: "object",
+  description: "Structured project brief; prefer briefMarkdown/fromPath or inspect an existing brief with get_brief.",
+} as const;
 
 const RAW_MCP_TOOLS = [
   ...MOTION_SOURCE_TOOLS,
@@ -19,6 +23,7 @@ const RAW_MCP_TOOLS = [
   ...DELIVERY_TOOLS,
   ...SERIES_TOOLS,
   ...PIPELINE_TOOLS,
+  ...INFLUENCER_TOOLS,
   {
     name: "discover_atelier",
     description: "Discover Attelier use cases, capabilities, providers, workflows and public tool entrypoints.",
@@ -228,7 +233,7 @@ const RAW_MCP_TOOLS = [
         projectId: { type: "string", minLength: 1 },
         expectedRevision: { type: "integer", minimum: 0 },
         expectedPlanVersion: { type: "integer", minimum: 0 },
-        brief: PROJECT_BRIEF_SCHEMA,
+        brief: COMPACT_BRIEF_SCHEMA,
         briefMarkdown: { type: "string", maxLength: 65536 },
         fromPath: { type: "string", minLength: 1, maxLength: 4000 },
       },
@@ -276,7 +281,7 @@ const RAW_MCP_TOOLS = [
         paths: { type: "array", minItems: 1, maxItems: 100, items: { type: "string", minLength: 1, maxLength: 4000 } },
         uploadIds: { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: { type: "string", minLength: 1 } },
         briefPath: { type: "string", minLength: 1, maxLength: 4000 },
-        brief: PROJECT_BRIEF_SCHEMA, briefMarkdown: { type: "string", maxLength: 65536 },
+        brief: COMPACT_BRIEF_SCHEMA, briefMarkdown: { type: "string", maxLength: 65536 },
         idempotencyKey: { type: "string", minLength: 8, maxLength: 160 },
         analyses: {
           type: "array", maxItems: 4, uniqueItems: true,
@@ -380,7 +385,7 @@ const RAW_MCP_TOOLS = [
           type: "object",
           additionalProperties: false,
           properties: {
-            brief: PROJECT_BRIEF_SCHEMA,
+            brief: COMPACT_BRIEF_SCHEMA,
             logline: { type: "string", maxLength: 2000 },
             audience: { type: "string", maxLength: 500 },
             channel: { type: "string", maxLength: 300 },
@@ -1567,6 +1572,7 @@ const PUBLIC_TOOL_NAMES = [
   ...SERIES_TOOLS.map(t => t.name),
   ...INFERENCE_TOOLS.map(t=>t.name),
   ...PIPELINE_TOOLS.map(t => t.name), "cancel_workflow_run", "resume_workflow_run",
+  ...INFLUENCER_TOOLS.map(t => t.name),
   "discover_atelier", "list_agent_skills", "get_agent_skill", "list_projects", "create_project", "set_brief", "get_brief", "import_media", "prepare_project", "inspect_project", "search_media", "get_asset_evidence",
   "analyze_asset", "inspect_visual", "project_budget", "project_preservation", "editorial_plan", "compile_edit", "simulate_transaction", "commit_transaction", "checkpoint_project", "render_frame",
   "render_range", "review_project", "generate_coverage", "localize_project", "quote_job", "start_job", "get_job",
@@ -1578,6 +1584,7 @@ const SPEND_SCOPE_TOOLS = new Set([
   "make_episode",
   "start_capability_batch", "cancel_capability_batch",
   "start_inference",
+  "start_influencer_job",
   "schedule_pipeline",
   "reserve_capability_quote", "approve_capability_quote", "start_capability_job", "cancel_capability_job",
   "start_workflow_run", "approve_workflow_quote", "approve_workflow_run", "resume_workflow_run", "cancel_workflow_run",
@@ -1589,6 +1596,7 @@ const SPEND_SCOPE_TOOLS = new Set([
 const WRITE_SCOPE_TOOLS = new Set([
   "motion_render_source",
   "save_series", "plan_episodes",
+  "save_influencer",
   "quote_capability_batch",
   "quote_inference", "upload_inference", "cancel_inference",
   "create_pipeline", "update_pipeline", "version_pipeline", "undo_pipeline", "pin_pipeline",
@@ -1604,6 +1612,7 @@ const ACTUALLY_SPENDS = new Set([
   "make_episode",
   "start_capability_batch",
   "start_inference",
+  "start_influencer_job",
   "resume_workflow_run",
   "start_capability_job", "start_workflow_run", "start_render_job", "analyze_reference_url", "describe_asset",
   "review_frames", "inspect_visual", "analyze_asset", "prepare_project", "review_project", "start_job",
@@ -1659,6 +1668,8 @@ const categoryFor = (name: string): McpToolCategory => {
   if (name === "discover_atelier" || name.startsWith("list_agent_skill") || name.startsWith("get_agent_skill") || name === "get_craft_guide" || name === "list_effects") return "discover";
   if (name.includes("render") || name === "render_frame" || name === "render_range") return "render";
   if (name === "inspect_visual" || name.includes("review") || name.includes("evaluate") || name.includes("benchmark") || name === "review_project") return "review";
+  if (name === "save_influencer") return "edit";
+  if (name === "quote_influencer" || name === "start_influencer_job") return "generate";
   if (name.includes("capability") || name.includes("workflow") || name.includes("analysis") || name.includes("asset_description") || name === "describe_asset" || name === "analyze_asset" || name === "generate_coverage" || name === "localize_project" || name === "quote_job" || name === "start_job" || name === "get_job") return "generate";
   if (name.includes("transaction") || name.includes("edit") || name.startsWith("propose_") || name.startsWith("prepare_") || ["create_project", "import_media", "fetch_image", "set_brief", "add_lower_third", "clear_timeline", "reorder_clips", "trim_to_speech", "snap_cut_to_words", "level_dialogue", "set_project_profile", "set_sequence_frame_rate", "checkpoint_project"].includes(name)) return "edit";
   if (name.includes("session") || name.includes("upload") || name.includes("brand_kit") || name.includes("execution_trace")) return "admin";

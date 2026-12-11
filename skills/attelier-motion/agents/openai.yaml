@@ -1,0 +1,6 @@
+interface:
+  display_name: "Attelier Motion"
+  short_description: "Remotion motion formats, custom TSX compositions, beat sync, and frame QC."
+  default_prompt: "Use $attelier-motion to build and inspect Remotion motion videos or custom TSX scenes in Attelier."
+policy:
+  allow_implicit_invocation: true

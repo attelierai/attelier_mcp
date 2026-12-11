@@ -1,9 +1,9 @@
 {
   "name": "attelier",
-  "version": "0.1.1",
-  "description": "Make videos with Attelier from Claude Code: generation, motion formats, media analysis, review and delivery to your Attelier Library, with Attelier's taste and your own.",
+  "version": "0.2.0",
+  "description": "Make videos with Attelier from Claude Code: lean --profile core MCP, 5 curated skills, motion formats, AI Influencers, and Workspace keys.",
   "author": { "name": "Attelier" },
   "homepage": "https://docs.attelier.ai",
   "repository": "https://github.com/attelierai/attelier_mcp",
-  "keywords": ["video", "generation", "editing", "mcp"]
+  "keywords": ["video", "generation", "editing", "mcp", "ai-influencers"]
 }

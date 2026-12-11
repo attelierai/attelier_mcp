@@ -1,42 +1,54 @@
-# attelier
+# attelier CLI
 
-Deterministic Node 22 client for the Attelier and inference APIs; Atte lives in Studio and the MCP. Install
-the private package archive or run `node cli/bin/attelier.mjs --help` from this
-repository. No model or accounting runs in the CLI.
+Deterministic Node 22 CLI for Attelier's App API, Inference API, AI Influencers, MCP bridge, and agent skills.
 
-Configure `ATTELIER_API_TOKEN`, `ATTELIER_API_URL` (App API, normally
-`https://api.attelier.ai`) and `ATTELIER_INFERENCE_URL`
-(`https://inference.attelier.ai`). The same key needs explicit scopes for each surface:
-`api:read` for usage/projects, `inference:read` for discovery/results,
-`inference:write` for uploads/quotes/cancel, and `inference:spend` to start.
+## Authenticate once
 
-For an older installed archive, set both base-URL variables explicitly to these
-domains. The previous `api.attelier.ai` inference hostname now serves the app API;
-the app's `https://app.attelier.ai/atelier` route remains compatible.
+Create a **Workspace key** (`dir_…`) in **app.attelier.ai → Account → API Keys**, then save it locally (`0600` in `~/.config/attelier/mcp-token`):
+
+```sh
+attelier login
+attelier doctor --json
+```
+
+Alternatively, set `ATTELIER_API_TOKEN` in the environment (and `ATTELIER_API_TOKEN_FILE` for staging or multi-account testing).
+
+## Install curated skills (~400 tokens idle vs ~15,000+ for full MCP)
+
+```sh
+attelier skills list
+attelier skills install --agent codex
+attelier skills install --agent claude
+```
+
+## Generate media and videos
 
 ```sh
 attelier models --json
-attelier models attelier/h3 --json
 attelier upload reference.png --mime image/png --json
-attelier quote --model attelier/h3 --input parameters.json --json
-# After reviewing the returned price and authorizing the generation:
-attelier run --quote QUOTE_ID --idempotency-key MY_STABLE_KEY --wait --timeout 600 --json
+attelier quote --model minimax/h3 --input params.json --json
+# Explicit spend step with your own idempotency key:
+attelier run --quote QUOTE_ID --idempotency-key req-001 --wait --timeout 600 --json
 attelier jobs REQUEST_ID --json
-attelier jobs --limit 20 --cursor LAST_REQUEST_ID --json
-attelier cancel REQUEST_ID --json
 attelier download REQUEST_ID --output result.mp4 --json
-attelier usage --json
-attelier projects --json
 ```
 
-`--input` is a JSON file containing the model's effective parameters from its
-catalog entry. Each request creates one output; for a batch quote and start each
-item separately with its own stable identity. The returned credit quote is the user price; do not infer it from provider costs.
+## AI Influencers
 
-Exit 0 means the command succeeded; `run --wait` returns 1 for a failed or cancelled
-request. Errors are JSON on stderr with a message and, when available, HTTP status,
-code, request ID and `retryAfter`. Exit 2 means only that local waiting timed out. Poll the printed request ID;
-never make another quote to recover a lost response. An ambiguous submission is
-not retried automatically. A caller can replay the *same* quote/key. Downloads
-are exclusive, authenticated, same-origin and checksum-checked. Existing files
-are never overwritten. Credentials are read from the environment, never flags.
+```sh
+attelier influencers --json
+attelier influencers CHARACTER_ID --json
+attelier influencer-quote CHARACTER_ID --input scene.json --json
+attelier influencer-run CHARACTER_ID --quote QUOTE_ID --idempotency-key inf-001 --json
+```
+
+## Workspace projects and MCP bridge
+
+```sh
+attelier usage --json
+attelier projects --json
+attelier mcp list --json
+attelier mcp call inspect_project --args '{"projectId":"PROJECT_ID"}' --json
+```
+
+Exit codes: `0` success, `1` API/job/cancelled error (structured JSON on `stderr`), `2` local `--wait` timeout (never auto-retries spend; poll `jobs ID`).

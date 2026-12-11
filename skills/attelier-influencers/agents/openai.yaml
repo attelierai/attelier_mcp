@@ -1,0 +1,6 @@
+interface:
+  display_name: "Attelier AI Influencers"
+  short_description: "Persistent characters, reference sheets, and consistent scene/video runs."
+  default_prompt: "Use $attelier-influencers to create or quote a consistent character scene or video in Attelier."
+policy:
+  allow_implicit_invocation: true

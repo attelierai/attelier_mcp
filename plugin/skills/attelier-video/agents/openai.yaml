@@ -1,0 +1,6 @@
+interface:
+  display_name: "Attelier Video"
+  short_description: "End-to-end video production, editing, review, and delivery on Attelier."
+  default_prompt: "Use $attelier-video to plan, generate, edit, review, and deliver a finished video in Attelier."
+policy:
+  allow_implicit_invocation: true

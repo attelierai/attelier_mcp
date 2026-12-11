@@ -146,6 +146,7 @@ export const LOCAL_TOOLS: LocalTool[] = [
         output: { type: "string", description: "Output path (.mp4, or .png with stillAtSeconds). Defaults to a temp file." },
         stillAtSeconds: { type: "number", minimum: 0 },
         preview: { type: "boolean" },
+        includeImage: { type: "boolean", description: "Include base64 PNG image block alongside output path (default false when explicit output path is given)." },
         profile: { type: "string", enum: ["web", "master"], description: "web (default): compact H.264 CRF 21 with mastered audio and fast start. master: CRF 17 for further editing." },
       },
       required: ["format", "spec"],
@@ -155,11 +156,13 @@ export const LOCAL_TOOLS: LocalTool[] = [
       const { renderFormat, FORMATS } = await motion();
       const format = String(input.format) as keyof typeof FORMATS;
       const still = num(input, "stillAtSeconds");
-      const output = typeof input.output === "string" ? confined(input.output, "write") : scratch(still === undefined ? "render.mp4" : "still.png");
+      const hasExplicitOutput = typeof input.output === "string";
+      const output = hasExplicitOutput ? confined(input.output as string, "write") : scratch(still === undefined ? "render.mp4" : "still.png");
       // Every media file the spec names is read into the render, so it obeys the same folder.
       if (input.profile !== undefined && input.profile !== "web" && input.profile !== "master") throw new Error("profile: expected web or master.");
       const result = await renderFormat({ format, spec: input.spec, output, ...(input.profile ? { profile: input.profile } : {}), ...(ROOT ? { mediaRoots: [ROOT, sfxDir()] } : {}), ...(still === undefined ? {} : { stillAtSeconds: still }), ...(input.preview === true ? { preview: true } : {}) });
-      return json(result, still === undefined ? [] : [result.output]);
+      const attachImage = still !== undefined && (input.includeImage === true || (!hasExplicitOutput && input.includeImage !== false));
+      return json(result, attachImage ? [result.output] : []);
     },
   },
   {
@@ -214,13 +217,15 @@ export const LOCAL_TOOLS: LocalTool[] = [
         columns: { type: "integer", minimum: 1, maximum: 12 },
         tileWidth: { type: "integer", minimum: 120, maximum: 960 },
         output: { type: "string" },
+        includeImage: { type: "boolean", description: "Include base64 PNG image block alongside output path (default false when explicit output path is given)." },
       },
       required: ["path"],
       additionalProperties: false,
     },
     run: async (input) => {
       const { contactSheet } = await motion();
-      const output = typeof input.output === "string" ? confined(input.output, "write") : scratch("sheet.png");
+      const hasExplicitOutput = typeof input.output === "string";
+      const output = hasExplicitOutput ? confined(input.output as string, "write") : scratch("sheet.png");
       const every = num(input, "everySeconds"), columns = num(input, "columns"), tileWidth = num(input, "tileWidth");
       const at = Array.isArray(input.atSeconds) ? (input.atSeconds as number[]) : undefined;
       const sheet = contactSheet(str(input, "path"), output, {
@@ -229,7 +234,8 @@ export const LOCAL_TOOLS: LocalTool[] = [
         ...(columns === undefined ? {} : { columns }),
         ...(tileWidth === undefined ? {} : { tileWidth }),
       });
-      return json({ output: sheet }, [sheet]);
+      const attachImage = input.includeImage === true || (!hasExplicitOutput && input.includeImage !== false);
+      return json({ output: sheet }, attachImage ? [sheet] : []);
     },
   },
   {
